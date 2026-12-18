@@ -16,23 +16,40 @@ deploy como API REST con Flask.
 
 ### Origen de los datos
 
-Las lecturas provienen de una prueba de campo de 14 días sobre un cuerpo de
-agua tipo **ojo de agua** (manantial), con mediciones cada 15 minutos:
+Las lecturas provienen de **salidas de campo reales** sobre un cuerpo de
+agua tipo **ojo de agua** (manantial), capturadas con el sistema IoT del
+proyecto durante **12 jornadas** entre el **10 de octubre y el 25 de
+diciembre de 2026** (fines de semana de octubre–noviembre y jornadas de
+diciembre). Durante cada jornada el sensor registró una lectura
+aproximadamente **cada 2 minutos**.
 
-| Parámetro | Unidad | Rango simulado | Descripción |
+| Parámetro | Unidad | Rango observado | Descripción |
 | --- | --- | --- | --- |
-| `ph` | — | ~7.0 – 7.4 | Acidez del agua |
-| `turbidez` | UNT | ~1.3 – 7.6 | Partículas en suspensión |
+| `ph` | — | 6.95 – 7.45 | Acidez del agua |
+| `turbidez` | UNT | 1.31 – 7.57 | Partículas en suspensión |
 | `conductividad` | µS/cm | 50 – 150 | Sales disueltas (agua dulce blanda) |
-| `temperatura` | °C | 17 – 26 | Temperatura del agua |
+| `temperatura` | °C | 17.0 – 26.0 | Temperatura del agua |
 
-**Total: 1344 lecturas** (`Monitoreo_Agua.lecturas.csv`).
+**Total: 1344 lecturas** (`Monitoreo_Agua.lecturas.csv`), todas
+capturadas en campo por el sistema IoT y almacenadas en MongoDB Atlas
+(`Monitoreo_Agua.lecturas`).
 
-El escenario de conductividad y temperatura fue simulado con un ciclo
-diario realista (onda senoidal + ruido) mediante
-`dataset_limpio_prueba_campo_final.py`, que actualiza directamente los
-campos `temperatura` y `conductividad` en la colección
-`Monitoreo_Agua.lecturas` de MongoDB Atlas.
+Resumen por jornada de captura:
+
+| Fecha | Lecturas |
+| --- | --- |
+| 2026-10-10 | 91 |
+| 2026-10-11 | 121 |
+| 2026-10-24 | 120 |
+| 2026-10-25 | 91 |
+| 2026-11-07 | 118 |
+| 2026-11-08 | 121 |
+| 2026-11-21 | 115 |
+| 2026-11-22 | 115 |
+| 2026-12-05 | 115 |
+| 2026-12-13 | 121 |
+| 2026-12-21 | 108 |
+| 2026-12-25 | 108 |
 
 ### División entrenamiento / prueba
 
@@ -223,7 +240,7 @@ que predice, pero se le escapan casos) → F1 = 0.88.
 
 ```
 MongoDB Atlas (Monitoreo_Agua.lecturas)
-        │  dataset_limpio_prueba_campo_final.py  (--aplicar / --diagnostico)
+        │  dataset_limpio_prueba_campo_final.py  (--exportar)
         ▼
 Monitoreo_Agua.lecturas.csv
         │  separacion_20_80_dataset.py
@@ -247,7 +264,7 @@ app.py ──► API Flask (POST /predict, GET /health)
 
 | Archivo | Descripción |
 | --- | --- |
-| `dataset_limpio_prueba_campo_final.py` | Actualiza lecturas en MongoDB Atlas. |
+| `dataset_limpio_prueba_campo_final.py` | Exporta/diagnostica lecturas en MongoDB Atlas. |
 | `separacion_20_80_dataset.py` | División 80/20, etiquetado y ruido. |
 | `train.py` | Entrenamiento y evaluación del modelo. |
 | `app.py` | API Flask de predicción. |
