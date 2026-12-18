@@ -1,82 +1,76 @@
-# qaterMLdetect
+# QaterMLdetect
 
-**qaterMLdetect** es un proyecto de machine learning orientado a estimar cuatro
-parámetros de calidad del agua: turbidez, temperatura, conductividad y pH.
+**qaterMLdetect** es un proyecto de machine learning para clasificar la
+calidad del agua a partir de cuatro parámetros de sensores: **pH, turbidez,
+conductividad y temperatura**. El modelo predice una de tres clases:
+**Normal**, **Precaución** o **Alerta**.
 
-## Estado
+## Pipeline del proyecto
 
-El código disponible todavía no implementa ese objetivo. `train.py` descarga
-el conjunto UCI 551, correspondiente a una turbina de gas, y entrena un modelo
-para estimar monóxido de carbono (`CO`). `app.py` ofrece `POST /predict`, que
-consulta ese conjunto y devuelve metadatos; no carga el modelo ni realiza
-predicciones.
-
-Por tanto, el prototipo actual no predice turbidez, temperatura, conductividad
-ni pH. Para implementar qaterMLdetect se necesita integrar datos de calidad
-del agua adecuados y entrenar y evaluar el modelo para esos cuatro objetivos.
+1. **`dataset_limpio_prueba_campo_final.py`** — se conecta a MongoDB Atlas
+   (`Monitoreo_Agua.lecturas`) y actualiza las lecturas con el escenario
+   simulado de agua de ojo de agua: temperatura 17–26 °C y conductividad
+   50–150 µS/cm. Uso: `python dataset_limpio_prueba_campo_final.py --aplicar`
+   (sin `--aplicar` solo muestra vista previa; `--diagnostico` reporta el
+   estado de la colección).
+2. **`Monitoreo_Agua.lecturas.csv`** — exportación de las lecturas.
+3. **`separacion_20_80_dataset.py`** — divide los datos 80 % train / 20 %
+   test de forma estratificada, genera las etiquetas con una regla
+   normativa (turbidez, pH y conductividad) y aplica ~7 % de ruido de
+   etiquetas para simular la incertidumbre real de las mediciones.
+   Genera `train_80_etiquetado.csv` y `test_20_etiquetado.csv`.
+4. **`train.py`** — entrena un `RandomForestClassifier` (200 árboles) con el
+   train y evalúa con el test holdout. Guarda `modelo_entrenado.pkl` y
+   `muestra.json`. Resultado actual: **~90 % de accuracy** en test.
+5. **`app.py`** — API Flask que recibe una medición y devuelve la clase
+   predicha con sus probabilidades.
 
 ## Estructura del proyecto
 
 | Archivo | Descripción |
 | --- | --- |
-| `train.py` | Entrenamiento y evaluación. |
-| `app.py` | API Flask de demostración. |
+| `dataset_limpio_prueba_campo_final.py` | Actualiza lecturas en MongoDB Atlas. |
+| `separacion_20_80_dataset.py` | División 80/20, etiquetado y ruido. |
+| `train.py` | Entrenamiento y evaluación del modelo. |
+| `app.py` | API Flask de predicción. |
 | `requirements.txt` | Dependencias de Python. |
-| `modelo_entrenado.pkl` | Artefacto local de entrenamiento con modelos y metadatos. |
-| `muestra.json` | Muestra de entrada generada durante el entrenamiento. |
+| `Monitoreo_Agua.lecturas.csv` | Datos fuente (export de Atlas). |
+| `train_80_etiquetado.csv` | Entrenamiento etiquetado (80 %). |
+| `test_20_etiquetado.csv` | Prueba etiquetada (20 %). |
+| `modelo_entrenado.pkl` | Artefacto de entrenamiento (ignorado por git). |
+| `muestra.json` | Muestra de entrada generada en el entrenamiento. |
 
-El prototipo actual genera `modelo_entrenado.pkl` y `muestra.json` en la raíz.
+`modelo_entrenado.pkl` y `muestra.json` se generan en la raíz.
 Carga únicamente archivos pickle de origen confiable: deserializarlos puede
 ejecutar código.
 
 ## Requisitos y puesta en marcha
-
-Para ejecutar el prototipo actual se requiere Python y conexión a Internet
-para descargar los datos UCI. En PowerShell, desde la raíz del proyecto:
 
 ```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python train.py
-```
-
-El script genera o reemplaza `modelo_entrenado.pkl` y `muestra.json`, e imprime
-`R²`, `MAE` y una comparación de predicciones para una fila de prueba. Estos
-resultados corresponden a la estimación de `CO` del prototipo, no a los cuatro
-parámetros de calidad del agua.
-
-Para iniciar la API de demostración:
-
-```powershell
 python app.py
 ```
 
-La aplicación escucha en el puerto `5000`, con depuración activada y en todas
-las interfaces. Esta configuración es solo para desarrollo y no debe exponerse
-a Internet ni a redes no confiables.
+`train.py` entrena con `train_80_etiquetado.csv`, evalúa con
+`test_20_etiquetado.csv` e imprime accuracy, reporte de clasificación,
+matriz de confusión e importancia de variables.
 
-## Prototipo de entrenamiento actual
+## API
 
-El prototipo usa nueve variables de operación de turbina (`AT`, `AP`, `AH`,
-`AFDP`, `GTEP`, `TIT`, `TAT`, `TEY` y `CDP`) para estimar `CO`. Entrena un
-`RandomForestRegressor` y un `DummyRegressor` de referencia; divide los datos
-sin mezclarlos en 60 % para entrenamiento y 40 % para prueba, y calcula `R²` y
-el error absoluto medio (`MAE`). Este flujo es independiente del objetivo de
-calidad del agua de qaterMLdetect.
+`POST /predict` recibe un JSON con las cuatro entradas:
 
-## API actual
+```json
+{"ph": 7.2, "turbidez": 2.2, "conductividad": 140, "temperatura": 21.5}
+```
 
-`POST /predict` consulta el conjunto UCI 551 y devuelve nombres de columnas y
-dimensiones. No acepta mediciones de calidad del agua ni devuelve turbidez,
-temperatura, conductividad o pH.
+y devuelve la clase predicha y las probabilidades por clase.
+`GET /health` reporta el estado del servicio.
 
-## Próximos pasos
-
-Para cumplir el objetivo de qaterMLdetect, se debe seleccionar un conjunto de
-datos de calidad del agua con las variables de entrada y los cuatro valores
-objetivo; entrenar y validar las predicciones; y adaptar la API para recibir
-mediciones y devolver resultados. Estas funciones aún no están implementadas.
+La aplicación escucha en el puerto `5000`. Esta configuración es solo para
+desarrollo y no debe exponerse a Internet ni a redes no confiables.
 
 ## Acceso, propiedad intelectual y licencias
 
