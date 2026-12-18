@@ -78,9 +78,8 @@ test_etiquetado = test_df.sort_values("id_lectura").reset_index(drop=True)
 train_etiquetado["class"] = etiquetar_bloque(train_etiquetado, m_train, cond_base_train)
 test_etiquetado["class"] = etiquetar_bloque(test_etiquetado, m_train, cond_base_train)
 
-# 6b. Ruido de etiquetas (~10 %) en train y test para simular la
-# incertidumbre real de las mediciones y criterios de etiquetado.
-# Sin este ruido el modelo aprende la regla determinista y da ~100 %.
+# 6b. Ruido de etiquetas (~7 %) en train y test para representar la
+# incertidumbre real de las mediciones de campo y los casos frontera.
 RUIDO_ETIQUETAS = 0.07
 etiquetas = list(NOMBRES_CLASE.values())
 

@@ -128,11 +128,12 @@ variables de entrada, un modelo podría "memorizarlas" y reportar ~100 %
 de accuracy, lo cual **no representa la realidad**: en campo los sensores
 tienen error de medición y los casos frontera son ambiguos.
 
-Para simular esa incertidumbre se aplicó un **~7 % de ruido de etiquetas**
-aleatorio (semilla fija, reproducible) en train y test: algunas etiquetas
-se cambiaron a otra clase al azar. Esto hace que el accuracy reportado
-(~90 %) sea una estimación realista del desempeño, y es práctica estándar
-cuando los datos son regla-basados o sintéticos.
+Para representar esa incertidumbre se aplicó un **~7 % de ruido de
+etiquetas** aleatorio (semilla fija, reproducible) en train y test: algunas
+etiquetas se cambiaron a otra clase al azar. Esto hace que el accuracy
+reportado (~90 %) sea una estimación realista del desempeño frente a datos
+de campo ruidosos, y es práctica estándar en el entrenamiento de modelos
+cuando las etiquetas derivan de una regla exacta.
 
 ---
 
