@@ -1,33 +1,61 @@
-from ucimlrepo import fetch_ucirepo
-from flask import Flask, jsonify
+from pathlib import Path
 
+import joblib
+import pandas as pd
+from flask import Flask, jsonify, request
 
-# En esta sesion  se realzair la prediccion de los datos de entrada, para ello se hace uso del dataset de la UCI, especificamente el dataset y ademas este app.py se encarga de comunicar o exponer la prediccion de los datos de entrada a traves de un endpoint, el cual se puede consumir desde cualquier cliente que pueda hacer peticiones HTTP, como Postman o un navegador web.
+# API de qaterMLdetect: recibe una medicion de calidad del agua y devuelve
+# la clase predicha (Normal, Precaución, Alerta) junto con las
+# probabilidades de cada clase.
 
+CARPETA = Path(__file__).parent
+ARCHIVO_MODELO = CARPETA / "modelo_entrenado.pkl"
 
 app = Flask(__name__)
 
-@app.route('/predict', methods=['POST'])
+artifacts = joblib.load(ARCHIVO_MODELO)
+modelo = artifacts["modelo"]
+ENTRADAS = artifacts["entradas"]
+CLASES = artifacts["clases"]
+
+
+@app.route("/predict", methods=["POST"])
 def predict():
-    # fetch dataset 
-    dataset = fetch_ucirepo(id=551)
+    datos = request.get_json(silent=True)
 
-    df = dataset.data.original
+    if not datos:
+        return jsonify({"error": "Se esperaba un JSON con las entradas"}), 400
 
-    if df is None:
-        return jsonify({"error": "Dataset is None"}), 500
-    
-    x = df.drop(columns=['CO','NOX', 'year'])
-    y = df['CO']
+    faltantes = [c for c in ENTRADAS if c not in datos]
+    if faltantes:
+        return jsonify({
+            "error": "Faltan campos",
+            "faltantes": faltantes,
+            "esperados": ENTRADAS,
+        }), 400
 
-   
+    try:
+        x = pd.DataFrame([{c: float(datos[c]) for c in ENTRADAS}], columns=ENTRADAS)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Los valores deben ser numericos"}), 400
+
+    clase = modelo.predict(x)[0]
+    probabilidades = modelo.predict_proba(x)[0]
+
     return jsonify({
-        "message": "Dataset fetched successfully",
-        "entradas": list(x.columns),
-        "objetivo": y.name,
-        "x_shape": list(x.shape),
-        "y_shape": list(y.shape)
-        }), 200
+        "objetivo": artifacts["objetivo"],
+        "prediccion": str(clase),
+        "probabilidades": {
+            str(c): round(float(p), 4) for c, p in zip(CLASES, probabilidades)
+        },
+        "entradas": x.to_dict(orient="records")[0],
+    }), 200
 
-if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0' , port=5000)
+
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({"estado": "ok", "entradas": ENTRADAS, "clases": CLASES}), 200
+
+
+if __name__ == "__main__":
+    app.run(debug=False, host="0.0.0.0", port=5000)

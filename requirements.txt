@@ -1,4 +1,4 @@
-flask 
+flask
 scikit-learn
 joblib
-ucimlrepo
+pandas

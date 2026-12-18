@@ -1,83 +1,82 @@
 from pathlib import Path
 
 import joblib
-from ucimlrepo import fetch_ucirepo
-from sklearn.dummy import DummyRegressor
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_absolute_error, r2_score
-from sklearn.model_selection import train_test_split
+import pandas as pd
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 
-# En esta sesion  se realzair la prediccion de los datos de entrada, para ello se hace uso del dataset de la UCI, especificamente el dataset y ademas este train.py es donde se realzai el entrenamiento del modelo y ademas  se guarda el modelo entranado con sus resctivos pesos, Nota: EL modelo es de codigo abierto o  Open source , lo qu eindica que cualquier persona pueda utilizar para las pruebas, estudio o investiacion, pero el codigo y la arquitectura si es de codigo cerrado,  lo que indica que  persona que accedan al codigo fuente deben es estar autorizado por todo el equipo y por HML para pode rmejorar, El modelo es de tipo random forest,  y es solo la primer aversion, pero se espera que ene l futuro ya se epuda cambair de arquitectur ay pasar a deep learning  o convinar arquitecturas complejas.
+# Entrenamiento del modelo: clasifica la calidad del agua
+# (Normal, Precaución, Alerta) a partir de pH, turbidez, conductividad
+# y temperatura. Entrena con train_80_etiquetado.csv y evalua con
+# test_20_etiquetado.csv (holdout real generado por separacion_20_80_dataset.py).
+
+
+CARPETA = Path(__file__).parent
+ARCHIVO_TRAIN = CARPETA / "train_80_etiquetado.csv"
+ARCHIVO_TEST = CARPETA / "test_20_etiquetado.csv"
+ARCHIVO_MODELO = CARPETA / "modelo_entrenado.pkl"
+
+ENTRADAS = ["ph", "turbidez", "conductividad", "temperatura"]
+OBJETIVO = "class"
+
+
+def cargar(ruta):
+    df = pd.read_csv(ruta)
+    x = df[ENTRADAS]
+    y = df[OBJETIVO]
+
+    if x.isna().any().any() or y.isna().any():
+        raise ValueError(f"Error: {ruta.name} contiene valores NaN")
+
+    return x, y
 
 
 def main():
+    x_train, y_train = cargar(ARCHIVO_TRAIN)
+    x_test, y_test = cargar(ARCHIVO_TEST)
 
-    dataset = fetch_ucirepo(id=551)
+    modelo = RandomForestClassifier(
+        n_estimators=200, random_state=42, n_jobs=-1, class_weight="balanced"
+    )
+    modelo.fit(x_train, y_train)
 
-    try:
+    predicciones = modelo.predict(x_test)
 
-        df = dataset.data.original
-        if df is None:
-            raise ValueError("Error: Dataset original data is None")
+    print(f"Train: {len(x_train)} registros | Test: {len(x_test)} registros")
+    print("Clases:", list(modelo.classes_))
+    print()
+    print("Accuracy (test):", round(accuracy_score(y_test, predicciones), 4))
+    print()
+    print(classification_report(y_test, predicciones))
+    print("Matriz de confusion:")
+    print(confusion_matrix(y_test, predicciones, labels=modelo.classes_))
+    print()
+    print("Importancia de variables:")
+    for nombre, importancia in sorted(
+        zip(ENTRADAS, modelo.feature_importances_), key=lambda p: -p[1]
+    ):
+        print(f"  {nombre:15s}: {importancia:.4f}")
 
-        entrada = [
-            "AT", "AP", "AH", "AFDP", "GTEP",
-            "TIT", "TAT", "TEY", "CDP"
-        ]
-
-        x = df[entrada]
-        y = df['CO']
-
-        if x.isna().any().any() or y.isna().any():
-            raise ValueError("Error: Dataset contains NaN values")
-
-        x_train, x_test, y_train, y_test = train_test_split(
-            x, y, test_size=0.4, shuffle=False
-        )
-
-        referencia  = DummyRegressor(strategy="mean")
-        referencia.fit(x_train, y_train)
-        pred_referencia = referencia.predict(x_test)
-
-        modelo = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
-
-
-        modelo.fit(x_train, y_train)
-        predicciones = modelo.predict(x_test)
-
-
-        print("R^2:", r2_score(y_test, predicciones))
-        print("MAE:", mean_absolute_error(y_test, predicciones))
-
-
-        carpeta = Path(__file__).parent
-        joblib.dump({
+    joblib.dump(
+        {
             "modelo": modelo,
-            "referencia": referencia,
-            "entradas": list(x.columns),
-            "objetivo": y.name
-        }, 
-        carpeta / "modelo_entrenado.pkl"
-        )
+            "entradas": ENTRADAS,
+            "objetivo": OBJETIVO,
+            "clases": list(modelo.classes_),
+        },
+        ARCHIVO_MODELO,
+    )
 
+    # Muestra de entrada para probar el endpoint /predict
+    muestra = x_test.iloc[[0]]
+    muestra.to_json(CARPETA / "muestra.json", orient="records", indent=2)
 
-        muestra = x_test.iloc[[0]]
-        muestra.to_json(
-            carpeta / "muestra.json",
-            orient="records",
-            indent=2
-        )
+    print()
+    print("Modelo entrenado y guardado en", ARCHIVO_MODELO.name)
+    print("Etiqueta real:", y_test.iloc[0])
+    print("Prediccion:", predicciones[0])
+    print("Muestra de entrada:", muestra.to_dict(orient="records")[0])
 
-
-        print("Modelo entrenado y guardado exitosamente en 'modelo_entrenado.pkl'.")
-        print("CO real:", float(y_test.iloc[0]))
-        print(muestra.to_dict(orient="records")[0])
-        print("CO predicho:", float(predicciones[0]))
-        print("CO referencia:", float(pred_referencia[0]))
-
-
-    except Exception as e:
-        print(f"Error during model training: {e}")
 
 if __name__ == "__main__":
     main()
