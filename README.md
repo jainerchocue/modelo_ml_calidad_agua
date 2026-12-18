@@ -1,3 +1,4 @@
+
 # QaterMLdetect — Validación del componente Machine Learning (Random Forest)
 
 Documento de sustentación del componente de **Machine Learning** del
@@ -5,6 +6,12 @@ sistema de monitoreo de calidad del agua. Responde a los requerimientos de
 la nueva presentación: identificación de los datos, validación del
 procedimiento Random Forest y argumentación del nivel de confianza del
 modelo con datos reales del sistema IoT.
+
+# WaterMLdetect
+
+**WaterMLdetect** es un proyecto de machine learning orientado a estimar cuatro
+parámetros de calidad del agua: turbidez, temperatura, conductividad y pH.
+
 
 ---
 
