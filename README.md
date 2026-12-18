@@ -389,41 +389,112 @@ app.py ──► API Flask (POST /predict, GET /health)
 | `modelo_entrenado.pkl` | Modelo entrenado (RandomForest). |
 | `muestra.json` | Muestra de entrada para probar la API. |
 
-## 10. Puesta en marcha
+## 10. Entrenamiento del modelo
+
+### 10.1 Instalación y ejecución
 
 ```powershell
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python train.py
+```
+
+### 10.2 Qué hace `train.py`
+
+1. Carga `train_80_etiquetado.csv` (entrenamiento) y
+   `test_20_etiquetado.csv` (prueba).
+2. Entrena un `RandomForestClassifier` con los hiperparámetros de la
+   sección 3.2.
+3. Evalúa sobre el test holdout e imprime: accuracy, reporte de
+   clasificación por clase, matriz de confusión e importancia de
+   variables.
+4. Guarda el modelo en `modelo_entrenado.pkl` y una muestra de entrada en
+   `muestra.json`.
+
+Salida esperada (resumen):
+
+```
+Train: 1075 registros | Test: 269 registros
+Accuracy (test): 0.8996
+```
+
+> Los CSV de train/test se generan con `separacion_20_80_dataset.py`
+> (sección 3.1). No es necesario re-ejecutarlo salvo que cambien los
+> datos fuente.
+
+## 11. Predicción por API (Flask)
+
+`app.py` levanta una API REST que carga `modelo_entrenado.pkl` y devuelve
+la clase de calidad del agua para una medición recibida.
+
+### 11.1 Inicio del servicio
+
+```powershell
 python app.py
 ```
 
-`train.py` imprime accuracy, reporte por clase, matriz de confusión e
-importancia de variables, y regenera `modelo_entrenado.pkl` y
-`muestra.json`.
+Escucha en `http://0.0.0.0:5000` (solo para desarrollo; no exponer a
+Internet).
 
-## 11. API
+### 11.2 Endpoints
 
-`POST /predict` recibe un JSON con las cuatro entradas:
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| `GET` | `/health` | Estado del servicio, entradas esperadas y clases |
+| `POST` | `/predict` | Predice la clase de calidad del agua |
+
+### 11.3 `GET /health`
+
+```json
+{
+  "estado": "ok",
+  "entradas": ["ph", "turbidez", "conductividad", "temperatura"],
+  "clases": ["Alerta", "Normal", "Precaución"]
+}
+```
+
+### 11.4 `POST /predict`
+
+**Request** — JSON con las cuatro variables del sensor (todas obligatorias
+y numéricas):
 
 ```json
 {"ph": 7.2, "turbidez": 2.2, "conductividad": 140, "temperatura": 21.5}
 ```
 
-Respuesta:
+**Response 200:**
 
 ```json
 {
   "objetivo": "class",
   "prediccion": "Precaución",
-  "probabilidades": {"Alerta": 0.21, "Normal": 0.01, "Precaución": 0.78}
+  "probabilidades": {"Alerta": 0.21, "Normal": 0.01, "Precaución": 0.78},
+  "entradas": {"ph": 7.2, "turbidez": 2.2, "conductividad": 140, "temperatura": 21.5}
 }
 ```
 
-`GET /health` reporta el estado del servicio. La aplicación escucha en el
-puerto `5000`; la configuración es solo para desarrollo y no debe
-exponerse a Internet ni a redes no confiables.
+| Campo | Significado |
+| --- | --- |
+| `prediccion` | Clase predicha por el modelo |
+| `probabilidades` | Confianza del modelo por cada clase (suman 1.0) |
+| `entradas` | Valores recibidos, normalizados a numérico |
+
+**Errores:**
+
+| Código | Causa |
+| --- | --- |
+| 400 | Body vacío o no-JSON: `"Se esperaba un JSON con las entradas"` |
+| 400 | Faltan campos: devuelve `faltantes` y `esperados` |
+| 400 | Valores no numéricos |
+
+### 11.5 Ejemplo con curl
+
+```powershell
+curl -X POST http://localhost:5000/predict `
+  -H "Content-Type: application/json" `
+  -d '{\"ph\": 7.2, \"turbidez\": 2.2, \"conductividad\": 140, \"temperatura\": 21.5}'
+```
 
 ---
 
