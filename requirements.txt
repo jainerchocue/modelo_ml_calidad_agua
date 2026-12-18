@@ -2,4 +2,3 @@ flask
 scikit-learn
 joblib
 pandas
-pymongo

@@ -16,7 +16,8 @@ Los datos fueron capturados por el **sistema IoT desarrollado en el
 proyecto** durante salidas de campo sobre un cuerpo de agua tipo **ojo de
 agua** (manantial), en el contexto de aplicación del proyecto. Las
 lecturas se almacenaron en **MongoDB Atlas** (base `Monitoreo_Agua`,
-colección `lecturas`) y se exportaron a CSV para el análisis.
+colección `lecturas`) y se exportaron a `Monitoreo_Agua.lecturas.csv`
+para el análisis y entrenamiento del modelo.
 
 ### 1.2 Estructura del dataset
 
@@ -354,7 +355,7 @@ Cuando el sistema clasifica una lectura:
 
 ```
 MongoDB Atlas (Monitoreo_Agua.lecturas)  — 1344 lecturas reales, 12 jornadas
-        │  dataset_limpio_prueba_campo_final.py --exportar
+        │  exportación a CSV
         ▼
 Monitoreo_Agua.lecturas.csv
         │  separacion_20_80_dataset.py
@@ -378,7 +379,6 @@ app.py ──► API Flask (POST /predict, GET /health)
 
 | Archivo | Descripción |
 | --- | --- |
-| `dataset_limpio_prueba_campo_final.py` | Exporta/diagnostica lecturas en MongoDB Atlas. |
 | `separacion_20_80_dataset.py` | División 80/20, etiquetado y ruido de etiquetas. |
 | `train.py` | Entrenamiento y evaluación del RandomForest. |
 | `app.py` | API Flask de predicción. |
