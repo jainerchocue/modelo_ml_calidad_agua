@@ -1,31 +1,249 @@
 # QaterMLdetect
 
 **qaterMLdetect** es un proyecto de machine learning para clasificar la
-calidad del agua a partir de cuatro parámetros de sensores: **pH, turbidez,
-conductividad y temperatura**. El modelo predice una de tres clases:
-**Normal**, **Precaución** o **Alerta**.
+calidad del agua a partir de cuatro parámetros medidos por sensores:
+**pH, turbidez, conductividad y temperatura**. El modelo predice una de tres
+clases de calidad: **Normal**, **Precaución** o **Alerta**.
 
-## Pipeline del proyecto
+El sistema completo cubre el ciclo de vida del modelo: obtención de datos
+desde MongoDB Atlas, preparación y etiquetado del dataset, división
+entrenamiento/prueba, entrenamiento de un `RandomForestClassifier` y
+deploy como API REST con Flask.
 
-1. **`dataset_limpio_prueba_campo_final.py`** — se conecta a MongoDB Atlas
-   (`Monitoreo_Agua.lecturas`) y actualiza las lecturas con el escenario
-   simulado de agua de ojo de agua: temperatura 17–26 °C y conductividad
-   50–150 µS/cm. Uso: `python dataset_limpio_prueba_campo_final.py --aplicar`
-   (sin `--aplicar` solo muestra vista previa; `--diagnostico` reporta el
-   estado de la colección).
-2. **`Monitoreo_Agua.lecturas.csv`** — exportación de las lecturas.
-3. **`separacion_20_80_dataset.py`** — divide los datos 80 % train / 20 %
-   test de forma estratificada, genera las etiquetas con una regla
-   normativa (turbidez, pH y conductividad) y aplica ~7 % de ruido de
-   etiquetas para simular la incertidumbre real de las mediciones.
-   Genera `train_80_etiquetado.csv` y `test_20_etiquetado.csv`.
-4. **`train.py`** — entrena un `RandomForestClassifier` (200 árboles) con el
-   train y evalúa con el test holdout. Guarda `modelo_entrenado.pkl` y
-   `muestra.json`. Resultado actual: **~90 % de accuracy** en test.
-5. **`app.py`** — API Flask que recibe una medición y devuelve la clase
-   predicha con sus probabilidades.
+---
 
-## Estructura del proyecto
+## 1. Dataset
+
+### Origen de los datos
+
+Las lecturas provienen de una prueba de campo de 14 días sobre un cuerpo de
+agua tipo **ojo de agua** (manantial), con mediciones cada 15 minutos:
+
+| Parámetro | Unidad | Rango simulado | Descripción |
+| --- | --- | --- | --- |
+| `ph` | — | ~7.0 – 7.4 | Acidez del agua |
+| `turbidez` | UNT | ~1.3 – 7.6 | Partículas en suspensión |
+| `conductividad` | µS/cm | 50 – 150 | Sales disueltas (agua dulce blanda) |
+| `temperatura` | °C | 17 – 26 | Temperatura del agua |
+
+**Total: 1344 lecturas** (`Monitoreo_Agua.lecturas.csv`).
+
+El escenario de conductividad y temperatura fue simulado con un ciclo
+diario realista (onda senoidal + ruido) mediante
+`dataset_limpio_prueba_campo_final.py`, que actualiza directamente los
+campos `temperatura` y `conductividad` en la colección
+`Monitoreo_Agua.lecturas` de MongoDB Atlas.
+
+### División entrenamiento / prueba
+
+`separacion_20_80_dataset.py` divide los datos de forma **estratificada**
+(para que ambas clases estén representadas proporcionalmente) **antes** de
+calcular cualquier estadística, evitando fuga de información:
+
+| Conjunto | Registros | Porcentaje |
+| --- | --- | --- |
+| Entrenamiento (`train_80_etiquetado.csv`) | 1075 | 80 % |
+| Prueba (`test_20_etiquetado.csv`) | 269 | 20 % |
+
+### Etiquetado
+
+Las clases se asignan con una **regla normativa determinista** basada en
+tres parámetros (la temperatura se usa como variable de contexto del
+modelo, no define la clase). La clase final es la **severidad máxima**
+entre los tres parámetros:
+
+| Parámetro | Normal | Precaución | Alerta |
+| --- | --- | --- | --- |
+| Turbidez | ≤ 2 UNT | ≤ 3.295 UNT* | > 3.295 UNT |
+| pH | 6.5 – 8.5 | 8.5 – 9.0 | fuera de 6.5 – 9.0 |
+| Conductividad | ≤ 1000 µS/cm y ≤ +50 % base | — | > 1000 µS/cm o > +50 % sobre base |
+
+\* El corte de turbidez (3.295 UNT) es la **mediana** de los valores
+mayores a 2 UNT calculada **únicamente con el 80 % de entrenamiento**,
+para no filtrar información del test. La base de conductividad (100 µS/cm)
+se calcula igual.
+
+**Ejemplo:** una lectura con `turbidez = 4.0` (> 3.295) queda en **Alerta**
+aunque su pH y conductividad sean normales, porque manda la severidad
+máxima.
+
+### Ruido de etiquetas
+
+Como las etiquetas provienen de una regla exacta, un modelo podría
+"memorizarlas" y reportar ~100 % de accuracy, lo cual no representa la
+incertidumbre real de las mediciones en campo (error de sensores, casos
+frontera ambiguos). Por eso se aplica un **~7 % de ruido de etiquetas**
+aleatorio (con semilla fija, reproducible) tanto en train como en test:
+algunas etiquetas se cambian a otra clase al azar. Esto hace que el
+accuracy esperado sea realista (~90 %) y es una práctica estándar cuando
+los datos son sintéticos o regla-basados.
+
+---
+
+## 2. Modelo
+
+`RandomForestClassifier` (Random Forest):
+
+- **200 árboles** de decisión (`n_estimators=200`)
+- Semilla fija (`random_state=42`) → resultados reproducibles
+- `class_weight="balanced"` → compensa el desbalance de clases
+- Entrenado con las 4 variables: `ph`, `turbidez`, `conductividad`,
+  `temperatura`
+
+### Importancia de las variables
+
+| Variable | Importancia |
+| --- | --- |
+| `turbidez` | 0.80 |
+| `temperatura` | 0.07 |
+| `conductividad` | 0.06 |
+| `ph` | 0.06 |
+
+La turbidez domina porque la regla de etiquetado depende sobre todo de
+ella; las demás variables aportan ajustes finos en los bordes entre clases.
+
+---
+
+## 3. Resultados de la evaluación
+
+### 3.1 Accuracy global
+
+```
+Accuracy (test) = 242 / 269 = 89.96 %
+```
+
+### 3.2 Métricas por clase
+
+| Clase | Precision | Recall | F1-Score | Soporte |
+| --- | --- | --- | --- | --- |
+| Alerta | 0.91 | 0.90 | 0.90 | 68 |
+| Normal | 0.89 | 0.93 | 0.91 | 125 |
+| Precaución | 0.92 | 0.86 | 0.88 | 76 |
+| **Macro avg** | **0.90** | **0.89** | **0.90** | 269 |
+| **Weighted avg** | **0.90** | **0.90** | **0.90** | 269 |
+
+### 3.3 Matriz de confusión
+
+Filas = clase **real**, columnas = clase **predicha** por el modelo:
+
+| Real \ Predicho | Alerta | Normal | Precaución | Total real |
+| --- | --- | --- | --- | --- |
+| **Alerta** | 61 | 6 | 1 | 68 |
+| **Normal** | 4 | 116 | 5 | 125 |
+| **Precaución** | 2 | 9 | 65 | 76 |
+| **Total predicho** | 67 | 131 | 71 | 269 |
+
+Lectura: de las 68 lecturas realmente Alerta, el modelo detectó 61
+(90 %). De las 269 lecturas, acertó 242 (89.96 %).
+
+---
+
+## 4. ¿Qué significan estas métricas?
+
+### Verdaderos y falsos (base de todo)
+
+Para entender precision, recall y F1 primero hay que definir cuatro
+resultados posibles por cada predicción:
+
+| Resultado | Significado | En este proyecto |
+| --- | --- | --- |
+| **Verdadero Positivo (VP / TP)** | El modelo predijo la clase y era correcta | Predijo "Alerta" y la lectura era Alerta |
+| **Falso Positivo (FP)** | El modelo predijo la clase pero era otra | Predijo "Alerta" pero era "Normal" (falsa alarma) |
+| **Verdadero Negativo (VN / TN)** | No predijo la clase y efectivamente no lo era | No predijo "Alerta" y no era Alerta |
+| **Falso Negativo (FN)** | No predijo la clase pero sí lo era | No predijo "Alerta" pero sí lo era (caso no detectado, lo más grave) |
+
+En clasificación multiclase (3 clases) se calcula una matriz de estos
+valores **por cada clase**, tratando esa clase como "positiva" y las
+demás como "negativas".
+
+### Accuracy (exactitud)
+
+```
+Accuracy = (VP + VN) / Total = aciertos / total de muestras
+         = 242 / 269 = 89.96 %
+```
+
+Es la métrica más intuitiva: porcentaje total de predicciones correctas.
+Limitación: puede ser engañosa si las clases están desbalanceadas.
+
+### Precision (precisión)
+
+```
+Precision = VP / (VP + FP)
+```
+
+De todo lo que el modelo **predijo** como una clase, ¿qué porcentaje era
+realmente esa clase? Mide los **falsos positivos**: qué tan "confiable" es
+una alarma. En calidad de agua importa porque un FP genera alertas
+innecesarias.
+
+Ejemplo — clase Alerta: `61 / (61 + 6) = 91 %`. Es decir, cuando el modelo
+dice "Alerta", acierta el 91 % de las veces.
+
+### Recall (sensibilidad / exhaustividad)
+
+```
+Recall = VP / (VP + FN)
+```
+
+De todo lo que **realmente era** de esa clase, ¿qué porcentaje detectó el
+modelo? Mide los **falsos negativos**: los casos que se le pasaron. En
+calidad de agua es la métrica más crítica — un FN significa agua
+contaminada que el sistema no detectó.
+
+Ejemplo — clase Alerta: `61 / (61 + 7) = 90 %`. El modelo detectó el 90 %
+de las alertas reales.
+
+### F1-Score
+
+```
+F1 = 2 × (Precision × Recall) / (Precision + Recall)
+```
+
+Es la **media armónica** entre precision y recall: penaliza cuando una de
+las dos es baja aunque la otra sea alta. Resume el balance del modelo en
+una sola cifra por clase.
+
+Ejemplo — Precaución: precision 0.92 pero recall 0.86 (detecta bien lo
+que predice, pero se le escapan casos) → F1 = 0.88.
+
+### Lectura de resultados del proyecto
+
+- **Normal** tiene el mejor recall (0.93): casi nunca deja pasar agua
+  normal como si fuera mala — evita falsas alarmas.
+- **Precaución** tiene la menor recall (0.86): es la clase más confusa,
+  porque es la zona intermedia/borde entre Normal y Alerta.
+- La matriz muestra que los errores se concentran en las transiciones
+  entre clases vecinas (Normal↔Precaución), que es lo esperado: los casos
+  frontera son inherentemente ambiguos.
+
+---
+
+## 5. Pipeline completo
+
+```
+MongoDB Atlas (Monitoreo_Agua.lecturas)
+        │  dataset_limpio_prueba_campo_final.py  (--aplicar / --diagnostico)
+        ▼
+Monitoreo_Agua.lecturas.csv
+        │  separacion_20_80_dataset.py
+        │  ├─ split estratificado 80/20
+        │  ├─ etiquetado por regla normativa
+        │  └─ ruido de etiquetas ~7 %
+        ▼
+train_80_etiquetado.csv          test_20_etiquetado.csv
+        │                                │
+        ▼                                ▼
+   train.py ── RandomForest ──►  evaluación (accuracy, P/R/F1, matriz)
+        │
+        ▼
+modelo_entrenado.pkl  +  muestra.json
+        │
+        ▼
+app.py ──► API Flask (POST /predict, GET /health)
+```
+
+## 6. Estructura del proyecto
 
 | Archivo | Descripción |
 | --- | --- |
@@ -37,14 +255,10 @@ conductividad y temperatura**. El modelo predice una de tres clases:
 | `Monitoreo_Agua.lecturas.csv` | Datos fuente (export de Atlas). |
 | `train_80_etiquetado.csv` | Entrenamiento etiquetado (80 %). |
 | `test_20_etiquetado.csv` | Prueba etiquetada (20 %). |
-| `modelo_entrenado.pkl` | Artefacto de entrenamiento (ignorado por git). |
-| `muestra.json` | Muestra de entrada generada en el entrenamiento. |
+| `modelo_entrenado.pkl` | Modelo entrenado (RandomForest). |
+| `muestra.json` | Muestra de entrada para probar la API. |
 
-`modelo_entrenado.pkl` y `muestra.json` se generan en la raíz.
-Carga únicamente archivos pickle de origen confiable: deserializarlos puede
-ejecutar código.
-
-## Requisitos y puesta en marcha
+## 7. Puesta en marcha
 
 ```powershell
 python -m venv venv
@@ -54,11 +268,11 @@ python train.py
 python app.py
 ```
 
-`train.py` entrena con `train_80_etiquetado.csv`, evalúa con
-`test_20_etiquetado.csv` e imprime accuracy, reporte de clasificación,
-matriz de confusión e importancia de variables.
+`train.py` imprime accuracy, reporte por clase, matriz de confusión e
+importancia de variables, y regenera `modelo_entrenado.pkl` y
+`muestra.json`.
 
-## API
+## 8. API
 
 `POST /predict` recibe un JSON con las cuatro entradas:
 
@@ -66,13 +280,24 @@ matriz de confusión e importancia de variables.
 {"ph": 7.2, "turbidez": 2.2, "conductividad": 140, "temperatura": 21.5}
 ```
 
-y devuelve la clase predicha y las probabilidades por clase.
-`GET /health` reporta el estado del servicio.
+Respuesta:
 
-La aplicación escucha en el puerto `5000`. Esta configuración es solo para
-desarrollo y no debe exponerse a Internet ni a redes no confiables.
+```json
+{
+  "objetivo": "class",
+  "prediccion": "Precaución",
+  "probabilidades": {"Alerta": 0.21, "Normal": 0.01, "Precaución": 0.78},
+  "entradas": {"ph": 7.2, "turbidez": 2.2, "conductividad": 140, "temperatura": 21.5}
+}
+```
 
-## Acceso, propiedad intelectual y licencias
+`GET /health` reporta el estado del servicio, las entradas esperadas y las
+clases. La aplicación escucha en el puerto `5000`; la configuración es solo
+para desarrollo y no debe exponerse a Internet ni a redes no confiables.
+
+---
+
+## 9. Acceso, propiedad intelectual y licencias
 
 ### Acceso y uso con autorización previa
 
